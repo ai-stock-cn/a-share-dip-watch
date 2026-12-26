@@ -2278,3 +2278,43 @@ noscript {
   color: var(--ink-muted);
   font-size: 11px;
 }
+
+/* 距今年最低价 */
+.year-low-distance {
+  padding: 1px 5px;
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+  background: var(--neutral-soft);
+  color: var(--ink-muted);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.year-low-distance strong {
+  font-weight: 650;
+}
+
+.year-low-distance.near {
+  border-color: #b9d1c7;
+  background: var(--moderate-soft);
+  color: var(--moderate);
+}
+
+.year-low-distance.mid {
+  border-color: var(--line-strong);
+  background: var(--neutral-soft);
+  color: var(--ink);
+}
+
+.year-low-distance.far {
+  border-color: #e4c9c9;
+  background: var(--severe-soft);
+  color: var(--severe);
+}
+
+.year-low-distance.below {
+  border-color: #b9d1c7;
+  background: var(--moderate-soft);
+  color: var(--accent-strong);
+}

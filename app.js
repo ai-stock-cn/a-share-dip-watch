@@ -1227,6 +1227,7 @@ function quoteFor(code) {
     ),
     recentAnnualPriceRanges3y: annualPriceRanges,
     twoYearLow: twoYearLowSummary(annualPriceRanges, numberOrNull(stock.price)),
+    currentYearLow: currentYearLowSummary(annualPriceRanges, numberOrNull(stock.price)),
     recentDividendYields3y: (stock.recentDividendYields3y || [])
       .map((item) => ({
         year: numberOrNull(item.year),
@@ -1404,6 +1405,21 @@ function twoYearLowSummary(annualLows, currentPrice) {
   const distancePct = price > 0 && Number.isFinite(currentPrice) && currentPrice > 0
     ? (currentPrice / price - 1) * 100 : null;
   return { price, date: lowRow?.lowDate || null, distancePct, yearsLabel: years.join("–") };
+}
+
+function currentYearLowSummary(annualLows, currentPrice) {
+  const currentYear = Number(shanghaiParts().year);
+  const row = annualLows.find((item) => item.year === currentYear);
+  const price = row && Number.isFinite(row.lowPrice) && row.lowPrice > 0 ? row.lowPrice : null;
+  const distancePct = price !== null && Number.isFinite(currentPrice) && currentPrice > 0
+    ? (currentPrice / price - 1) * 100 : null;
+  return {
+    year: currentYear,
+    price,
+    date: row?.lowDate || null,
+    asOf: row?.asOf || null,
+    distancePct,
+  };
 }
 
 function formatBollValue(value) {
@@ -1688,6 +1704,18 @@ function rowTemplate(quote) {
   const twoYearLow = quote.twoYearLow;
   const twoYearLowTitle = `${twoYearLow.yearsLabel}（今年+去年）的前复权最低价；最低价日期 ${twoYearLow.date || "未知"}；当前年截至 ${annualRangeAsOf || "未知"}；（当前价 ÷ 两年最低价 − 1）× 100%；升序按负值到正值排列，不取绝对值${twoYearLow.price === null ? "；两年历史数据不足" : ""}`;
   const annualYearCells = annualYearRangeCells(quote, twoYearLow, twoYearLowTitle);
+  const yearLow = quote.currentYearLow;
+  const yearLowDistance = yearLow?.distancePct;
+  const yearLowValid = Number.isFinite(yearLowDistance);
+  const yearLowClass = !yearLowValid ? "unknown"
+    : yearLowDistance <= 0 ? "below"
+      : yearLowDistance <= 5 ? "near"
+        : yearLowDistance <= 20 ? "mid"
+          : "far";
+  const yearLowText = formatPercent(yearLowDistance);
+  const yearLowTitle = yearLowValid
+    ? `${yearLow.year} 年前复权最低价 ${formatPrice(yearLow.price)}（${yearLow.date || "日期未知"}），现价 ${formatPrice(quote.price)}，距今年最低价 ${formatPercent(yearLowDistance)}；按（当前价 ÷ 年内最低价 − 1）× 100% 计算；数据截至 ${yearLow.asOf || "未知"}`
+    : "今年最低价数据待同步";
   return `
     <tr data-code="${escapeHtml(quote.code)}">
       <td>
@@ -1705,6 +1733,7 @@ function rowTemplate(quote) {
           <span class="market-cap-tag" title="${escapeHtml(marketCapTitle)}">市值 ${escapeHtml(marketCapText)}</span>
           <button class="stock-group-button" type="button" data-edit-groups="${escapeHtml(quote.code)}" title="${escapeHtml(stockGroupTitle)}" aria-label="${escapeHtml(stockGroupTitle)}">${GROUP_ICON}<span>${escapeHtml(stockGroupText)}</span></button>
           <span class="price-track ${track?.className || "unknown"}" title="${escapeHtml(trackTitle)}">${escapeHtml(trackText)}</span>
+          <span class="year-low-distance ${yearLowClass}" title="${escapeHtml(yearLowTitle)}">距年内低点 <strong>${escapeHtml(yearLowText)}</strong></span>
         </div>
         <div class="boll-track-list" aria-label="BOLL 日周月轨道">${bollTrackRows}</div>
         <div class="boll-rail-distance ${activeRailSignal.status}" title="${escapeHtml(activeRailTitle)}" aria-label="${escapeHtml(activeBollPeriod.label)} BOLL ${escapeHtml(activeRailDistanceText)}">
@@ -1767,6 +1796,8 @@ function sortQuotes(quotes) {
       state.sortOrder === "bollDescending" ||
       state.sortOrder === "twoYearLowAscending" ||
       state.sortOrder === "twoYearLowDescending" ||
+      state.sortOrder === "currentYearLowAscending" ||
+      state.sortOrder === "currentYearLowDescending" ||
       state.sortOrder === "ma250Ascending" ||
       state.sortOrder === "ma250Descending" ||
       state.sortOrder === "trackPositionAscending" ||
@@ -1775,16 +1806,19 @@ function sortQuotes(quotes) {
       state.sortOrder === "currentPriceDescending"
     ) {
       const twoYearSort = state.sortOrder.startsWith("twoYearLow");
+      const currentYearLowSort = state.sortOrder.startsWith("currentYearLow");
       const ma250Sort = state.sortOrder.startsWith("ma250");
       const trackPositionSort = state.sortOrder.startsWith("trackPosition");
       const currentPriceSort = state.sortOrder.startsWith("currentPrice");
       const aDistance = currentPriceSort ? a.price
         : trackPositionSort ? a.priceTrackPosition1y
+        : currentYearLowSort ? a.currentYearLow.distancePct
         : twoYearSort ? a.twoYearLow.distancePct
         : ma250Sort ? ma250DistancePct(a)
           : getBollLowerRailSignal(a.price, a.bollTracks[state.bollPeriod]?.lower).distancePct;
       const bDistance = currentPriceSort ? b.price
         : trackPositionSort ? b.priceTrackPosition1y
+        : currentYearLowSort ? b.currentYearLow.distancePct
         : twoYearSort ? b.twoYearLow.distancePct
         : ma250Sort ? ma250DistancePct(b)
           : getBollLowerRailSignal(b.price, b.bollTracks[state.bollPeriod]?.lower).distancePct;
@@ -2101,11 +2135,13 @@ function render() {
   } else {
     const periodLabel = BOLL_PERIOD_META[state.bollPeriod].label;
     const twoYearSort = state.sortOrder.startsWith("twoYearLow");
+    const currentYearLowSort = state.sortOrder.startsWith("currentYearLow");
     const ma250Sort = state.sortOrder.startsWith("ma250");
     const trackPositionSort = state.sortOrder.startsWith("trackPosition");
     const currentPriceSort = state.sortOrder.startsWith("currentPrice");
     const distanceLabel = currentPriceSort ? "当前股价"
       : trackPositionSort ? "近一年位置"
+      : currentYearLowSort ? "距今年最低价"
       : twoYearSort ? "两年低价距离"
       : ma250Sort ? "距年线（MA250）"
         : `${periodLabel} BOLL 下轨距离`;
@@ -2809,6 +2845,8 @@ elements.sortOrder.addEventListener("change", (event) => {
     "bollDescending",
     "twoYearLowAscending",
     "twoYearLowDescending",
+    "currentYearLowAscending",
+    "currentYearLowDescending",
     "ma250Ascending",
     "ma250Descending",
     "trackPositionAscending",
